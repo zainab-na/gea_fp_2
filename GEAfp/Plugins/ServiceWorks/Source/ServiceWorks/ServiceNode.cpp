@@ -23,9 +23,6 @@
 #include "Sound/SoundNodeModulator.h"
 #include "EdGraph/EdGraphNode.h"
 #include "NiagaraSystem.h"
-#include "NiagaraComponent.h"
-#include "NiagaraSimCache.h"
-#include "EngineUtils.h"
 #include "NiagaraScript.h"
 #include "UnrealClient.h"
 #include "NiagaraEmitter.h"
@@ -104,21 +101,6 @@ void AServiceNode::BeginPlay(){
   Later(3.72f,[this](){if(auto* PC=UGameplayStatics::GetPlayerController(this,0))PC->SetControlRotation({0,121,0});});
   Later(5.15f,[](){FScreenshotRequest::RequestScreenshot(TEXT("ServicePanel"),false,true);});
   Later(6.4f,[this](){if(auto* PC=UGameplayStatics::GetPlayerController(this,0))PC->SetControlRotation({0,179.6f,0});});
-  Later(7.7f,[this](){
-   for(TActorIterator<AActor> It(GetWorld());It;++It){
-    auto* NC=It->FindComponentByClass<UNiagaraComponent>();if(!NC)continue;
-    auto* Cache=NewObject<UNiagaraSimCache>();
-    if(Cache->BeginWrite(FNiagaraSimCacheCreateParameters(),NC) && Cache->WriteFrame(NC) && Cache->EndWrite()){
-     TArray<FVector> P;TArray<FVector2D> Sizes;
-     Cache->ReadPositionAttribute(P,"Position",Cache->GetEmitterName(0),true,0);
-     Cache->ReadVector2Attribute(Sizes,"SpriteSize",Cache->GetEmitterName(0),0);
-     FBox Bounds(ForceInit);for(auto V:P)Bounds+=V;
-     UE_LOG(LogTemp,Display,TEXT("ParticleCheck %s %s count=%d sizes=%d bounds=%s"),*NC->GetName(),*GetNameSafe(NC->GetMaterial(0)),P.Num(),Sizes.Num(),*Bounds.ToString());
-     for(int i=0;i<FMath::Min(6,P.Num());++i)UE_LOG(LogTemp,Display,TEXT("ParticleCheck %s %s"),*P[i].ToString(),Sizes.IsValidIndex(i)?*Sizes[i].ToString():TEXT("unsized"));
-    }
-   }
-  });
-  Later(7.9f,[](){FScreenshotRequest::RequestScreenshot(TEXT("Fireflies"),false,true);});
   Later(8.f,[this](){if(auto* PC=UGameplayStatics::GetPlayerController(this,0))PC->ConsoleCommand(TEXT("stat niagara"));});
   Later(10.65f,[](){FScreenshotRequest::RequestScreenshot(TEXT("DustStats"),true,true);});
   Later(21.f,[](){FPlatformMisc::RequestExit(false);});
@@ -263,7 +245,7 @@ FString AServiceNode::DustInfo(UNiagaraSystem* S){
 #if WITH_EDITOR
   TArray<UNiagaraScript*> Scripts;E->GetScripts(Scripts,false,true);
   Scripts.AddUnique(S->GetSystemSpawnScript());Scripts.AddUnique(S->GetSystemUpdateScript());
-  bool Tune=IsRunningCommandlet() && FParse::Param(FCommandLine::Get(),TEXT("ServiceFireflyTune")) && S->GetPathName()==TEXT("/Game/particles/NS_GlowingDust.NS_GlowingDust");
+  bool Tune=IsRunningCommandlet() && FParse::Param(FCommandLine::Get(),TEXT("ServiceDustTune")) && S->GetPathName()==TEXT("/Game/particles/NS_GlowingDust.NS_GlowingDust");
   if(Tune)S->Modify();
   for(auto* Sc:Scripts){
    if(!Sc)continue;
@@ -278,12 +260,15 @@ FString AServiceNode::DustInfo(UNiagaraSystem* S){
        Sc->Modify();Store.SetParameterData(reinterpret_cast<const uint8*>(&Value),V,false);
       }
      };
-     Edit("InitializeParticle.Uniform Sprite Size Min",4.f);
-     Edit("InitializeParticle.Uniform Sprite Size Max",10.f);
-     Edit("InitializeParticle.Sprite Size Min",FVector2f(4.f,4.f));
-     Edit("InitializeParticle.Sprite Size Max",FVector2f(10.f,10.f));
-     Edit("InitializeParticle.Sprite Size",FVector2f(7.f,7.f));
-     Edit("ShapeLocation001.Box Size",FVector3f(7600,1180,1400));
+     Edit("Drag.Drag",.64f);
+     Edit("GravityForce.Gravity",FVector3f(0,0,-.85f));
+     Edit("CurlNoiseForce.Noise Strength",4.5f);
+     Edit("CurlNoiseForce.Noise Frequency",.031f);
+     Edit("InitializeParticle.Lifetime Min",12.f);Edit("InitializeParticle.Lifetime Max",21.f);
+     Edit("InitializeParticle.Uniform Sprite Size Min",.24f);Edit("InitializeParticle.Uniform Sprite Size Max",.82f);
+     Edit("AddVelocity.Velocity",FVector3f(1.5f,.2f,-.75f));
+     Edit("ShapeLocation001.Box Size",FVector3f(9000,2060,2000));
+     Edit("SpawnRate.SpawnRate",62.f);Edit("SpawnRate.Spawn Rate",62.f);
     }
     const float* Ptr=reinterpret_cast<const float*>(Store.GetParameterData(V));
     if(!Ptr)continue;
@@ -293,18 +278,7 @@ FString AServiceNode::DustInfo(UNiagaraSystem* S){
   }
   if(Tune){S->RequestCompile(true);S->WaitForCompilationComplete(false,false);S->MarkPackageDirty();}
 #endif
-  for(auto* R:E->GetRenderers())if(auto* Sprite=Cast<UNiagaraSpriteRendererProperties>(R)){
-#if WITH_EDITOR
-   if(IsRunningCommandlet() && FParse::Param(FCommandLine::Get(),TEXT("BindServiceGlow")) && S->GetName()==TEXT("NS_GlowingDust")){
-    auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/particles/M_Firefly.M_Firefly"));
-    if(Mat){
-     S->Modify();Sprite->Modify();Sprite->Material=Mat;Sprite->PostEditChange();
-     S->RequestCompile(true);S->WaitForCompilationComplete(false,false);S->MarkPackageDirty();
-    }
-   }
-#endif
-   Result+=GetNameSafe(Sprite->Material);
-  }
+  for(auto* R:E->GetRenderers())if(auto* Sprite=Cast<UNiagaraSpriteRendererProperties>(R))Result+=GetNameSafe(Sprite->Material);
  }
  return Result;
 }
